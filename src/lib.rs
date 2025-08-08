@@ -323,6 +323,69 @@ pub trait Eeprom24xTrait: private::Sealed {
     fn page_size(&self) -> usize;
 }
 
+/// EEPROM24X driver
+#[cfg(feature = "embedded-hal-async")]
+#[cfg_attr(feature = "defmt-03", derive(defmt::Format))]
+#[derive(Debug)]
+pub struct Eeprom24xAsync<I2C, PS, AS, SN> {
+    /// The concrete I²C device implementation.
+    i2c: I2C,
+    /// The I²C device address.
+    address: SlaveAddr,
+    /// Number or bits used for memory addressing.
+    address_bits: u8,
+    /// Page size marker type.
+    _ps: PhantomData<PS>,
+    /// Address size marker type.
+    _as: PhantomData<AS>,
+    /// Unique serial number marker type.
+    _sn: PhantomData<SN>,
+}
+
+/// `Eeprom24x` type trait for use in generic code
+#[cfg(feature = "embedded-hal-async")]
+#[trait_variant::make(Eeprom24xAsyncTrait: Send)]
+pub trait LocalEeprom24xAsyncTrait: private::Sealed {
+    // pub trait Eeprom24xAsyncTrait: Sized {
+    /// Inner implementation error.
+    type Error;
+
+    /// Write a single byte in an address.
+    ///
+    /// After writing a byte, the EEPROM enters an internally-timed write cycle
+    /// to the nonvolatile memory.
+    /// During this time all inputs are disabled and the EEPROM will not
+    /// respond until the write is complete.
+    async fn write_byte(&mut self, address: u32, data: u8) -> Result<(), Error<Self::Error>>;
+
+    /// Read a single byte from an address.
+    async fn read_byte(&mut self, address: u32) -> Result<u8, Error<Self::Error>>;
+
+    /// Read starting in an address as many bytes as necessary to fill the data array provided.
+    async fn read_data(&mut self, address: u32, data: &mut [u8]) -> Result<(), Error<Self::Error>>;
+
+    /// Read the contents of the last address accessed during the last read
+    /// or write operation, _incremented by one_.
+    ///
+    /// Note: This may not be available on your platform.
+    async fn read_current_address(&mut self) -> Result<u8, Error<Self::Error>>;
+
+    /// Write up to a page starting in an address.
+    ///
+    /// The maximum amount of data that can be written depends on the page
+    /// size of the device and its overall capacity. If too much data is passed,
+    /// the error `Error::TooMuchData` will be returned.
+    ///
+    /// After writing a byte, the EEPROM enters an internally-timed write cycle
+    /// to the nonvolatile memory.
+    /// During this time all inputs are disabled and the EEPROM will not
+    /// respond until the write is complete.
+    async fn write_page(&mut self, address: u32, data: &[u8]) -> Result<(), Error<Self::Error>>;
+
+    /// Return device page size
+    fn page_size(&self) -> usize;
+}
+
 /// EEPROM24X extension which supports the `embedded-storage` traits but requires an
 /// `embedded_hal::delay::DelayNs` to handle the timeouts when writing over page boundaries
 #[cfg_attr(feature = "defmt-03", derive(defmt::Format))]
@@ -334,7 +397,20 @@ pub struct Storage<I2C, PS, AS, SN, D> {
     delay: D,
 }
 
+/// EEPROM24X extension which supports the `embedded-storage` traits but requires an
+/// `embedded_hal::delay::DelayNs` to handle the timeouts when writing over page boundaries
+#[cfg_attr(feature = "defmt-03", derive(defmt::Format))]
+#[derive(Debug)]
+pub struct StorageAsync<I2C, PS, AS, SN, D> {
+    /// Eeprom driver over which we implement the Storage traits
+    pub eeprom: Eeprom24xAsync<I2C, PS, AS, SN>,
+    /// Delay provider
+    delay: D,
+}
+
 mod private {
+    #[cfg(feature = "embedded-hal-async")]
+    use crate::Eeprom24xAsync;
     use crate::{addr_size, Eeprom24x};
 
     pub trait Sealed {}
@@ -342,9 +418,18 @@ mod private {
     impl Sealed for addr_size::OneByte {}
     impl Sealed for addr_size::TwoBytes {}
     impl<I2C, PS, AS, SN> Sealed for Eeprom24x<I2C, PS, AS, SN> {}
+    #[cfg(feature = "embedded-hal-async")]
+    impl<I2C, PS, AS, SN> Sealed for Eeprom24xAsync<I2C, PS, AS, SN> {}
 }
 
 mod eeprom24x;
 mod serial_number;
 mod slave_addr;
 mod storage;
+
+#[cfg(feature = "embedded-hal-async")]
+mod eeprom24x_async;
+#[cfg(feature = "embedded-hal-async")]
+mod serial_number_async;
+#[cfg(feature = "embedded-hal-async")]
+mod storage_async;
